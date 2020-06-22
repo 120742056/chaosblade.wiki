@@ -4,8 +4,6 @@
 ##### 注册二级子命令（读取yaml文件，获取命令结构，调用exe下executor.go生成对应场景执行器）
 ##### 各场景各自为一个代码库
 ##### 在执行器中或者代码库中加载动作
-
-##### 再下一层为启动实验或停止实验的执行文件（cplus中是应用程序）
 ##### 底层为具体实验逻辑（cplu中利用gdb调试，进行实验故障注入）
 ### 代码结构简单分析
 ##### 利用cobra组成根命令和子命令[Cli命令结构](https://github.com/chaosblade-io/chaosblade/blob/master/cli)
