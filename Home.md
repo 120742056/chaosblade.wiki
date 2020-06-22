@@ -1,4 +1,4 @@
-# chaosblade代码结构分析
+# chaosblade代码结构分析（更详细部分见内网）
 ## 整体代码结构
 1. ##### 上层根命令（blade）及子命令(prepare,revoke,create,destroy...)
 1. ##### 注册二级子命令（cplus，jvm，cpu...）及三级子命令(cpu下fullload，k8s下container-cpu...)
@@ -63,7 +63,7 @@ func (ec *baseExpCommandService) registerCplusExpCommands() []*modelCommand {
 }
 
 ```
-##### 根据yaml和executor生成Model[ParseSpecsToModel](https://github.com/chaosblade-io/chaosblade-spec-go/blob/master/util/spec.go) 
+##### 根据yaml和executor生成Model（[ParseSpecsToModel](https://github.com/chaosblade-io/chaosblade-spec-go/blob/master/util/spec.go) ）
 ```
 func ParseSpecsToModel(file string, executor spec.Executor) (*spec.Models, error) {
 	if err != nil {
@@ -80,7 +80,26 @@ func ParseSpecsToModel(file string, executor spec.Executor) (*spec.Models, error
 	return models, nil
 }
 ```
-
+###### [Model](https://github.com/chaosblade-io/chaosblade-spec-go/blob/master/spec/model.go)
+```
+type Models struct {
+	Version string            `yaml:"version"`
+	Kind    string            `yaml:"kind"`
+	Models  []ExpCommandModel `yaml:"items"`
+}
+type ExpCommandModel struct {
+	ExpName         string          `yaml:"target"`
+	ExpShortDesc    string          `yaml:"shortDesc"`
+	ExpLongDesc     string          `yaml:"longDesc"`
+	ExpExample      string          `yaml:"example"`
+	ExpActions      []ActionModel   `yaml:"actions"`
+	ExpExecutor     Executor        `yaml:"-"`
+	ExpFlags        []ExpFlag       `yaml:"flags,omitempty"`
+	ExpScope        string          `yaml:"scope"`
+	ExpPrepareModel ExpPrepareModel `yaml:"prepare,omitempty"`
+	ExpSubTargets   []string        `yaml:"subTargets,flow,omitempty"`
+}
+```
 ###### yaml文件结构（[Cplus为例](https://github.com/chaosblade-io/chaosblade-exec-cplus/blob/master/src/main/resources/chaosblade-cplus-spec.yaml)）
 ```
 kind: plugin
@@ -122,7 +141,7 @@ func (e *Executor) Exec(uid string, ctx context.Context, model *spec.ExpModel) *
     }
 }
 ```
-以cpuls为例
+以cpuls为例（[executor.go](https://github.com/chaosblade-io/chaosblade/blob/master/exec/cplus/executor.go)）
 ```
 func (e *Executor) Exec(uid string, ctx context.Context, model *spec.ExpModel) *spec.Response {
 	...
@@ -135,34 +154,15 @@ func (e *Executor) Exec(uid string, ctx context.Context, model *spec.ExpModel) *
 	....
 }
 ```
-###### [Model](https://github.com/chaosblade-io/chaosblade-spec-go/blob/master/spec/model.go)
-```
-type Models struct {
-	Version string            `yaml:"version"`
-	Kind    string            `yaml:"kind"`
-	Models  []ExpCommandModel `yaml:"items"`
-}
-type ExpCommandModel struct {
-	ExpName         string          `yaml:"target"`
-	ExpShortDesc    string          `yaml:"shortDesc"`
-	ExpLongDesc     string          `yaml:"longDesc"`
-	ExpExample      string          `yaml:"example"`
-	ExpActions      []ActionModel   `yaml:"actions"`
-	ExpExecutor     Executor        `yaml:"-"`
-	ExpFlags        []ExpFlag       `yaml:"flags,omitempty"`
-	ExpScope        string          `yaml:"scope"`
-	ExpPrepareModel ExpPrepareModel `yaml:"prepare,omitempty"`
-	ExpSubTargets   []string        `yaml:"subTargets,flow,omitempty"`
-}
-```
+
 ### 场景底层具体实现逻辑（cplus和os，k8s为例）
 #### cpuls场景主逻辑
-1. ##### 利用java application实现对外接口，逻辑控制
-1. ##### cplus执行器根据spec.IsDestroy(ctx)获取启动或停止url，通过Curl访问接口
-1. ##### application通过接收的参数调用工厂获取对应ModelService实例，并执行
-1. ##### ModelService执行时分为追踪已有进程（有pid）或新启进程（无pid）
-1. ##### 底层通过expect和gdb自动交互,gdb通过设置断点，注入命令，实现故障
-##### cplus执行器，实现Exec函数
+1. ###### cplus执行器根据spec.IsDestroy(ctx)获取启动或停止url，通过Curl访问接口
+1. ###### 利用java application实现对外接口，逻辑控制
+1. ###### 通过调用工厂获取对应ModelService实例,调用实例函数执行并获取结果
+1. ###### ModelService执行时分为追踪已有进程（有pid）或新启进程（无pid）调用底层脚本
+1. ###### 底层通过expect和gdb自动交互,gdb通过设置断点，注入命令，实现故障
+##### cplus执行器，实现Exec函数（所有执行需要实现该函数）（[executor.go](https://github.com/chaosblade-io/chaosblade/blob/master/exec/cplus/executor.go)）
 ```
 func (e *Executor) Exec(uid string, ctx context.Context, model *spec.ExpModel) *spec.Response {
 	var url string
@@ -176,57 +176,55 @@ func (e *Executor) Exec(uid string, ctx context.Context, model *spec.ExpModel) *
 	...
 }
 ```
-##### create接口
+##### java application整体结构不多赘述，分析CreateController([CreateController.java](https://github.com/chaosblade-io/chaosblade-exec-cplus/blob/master/src/main/java/com/alibaba/chaosblade/exec/cplus/controller/CreateController.java))
 ```
 @RestController
 public class CreateController {
 
     ...
     @RequestMapping("/create")
-    @ResponseBody
-    public Response create(final RequestParamsBean requestParamsBean)  {
-        
-
-        ...       // check necessary arguments
+        ...
+        // 检查输入参数格式是否正确
+        ...       
         //根据工厂生成ModelService
         final IModelService iModelService = modelFactory.createModelService(actionArg);
- 
-        if(iModelService == null){
-            return Response.ofFailure(Response.Code.NOT_FOUND, "the action not supported");
-        }
-        final Response response = new Response();
-        ExecutorService executorService = new ThreadPoolExecutor(Constants.CORE_POOL_SIZE, Constants.MAXIMUM_POOL_SIZE,
-                Constants.KEEP_ALIVE_TIME, TimeUnit.MILLISECONDS, new LinkedBlockingQueue<Runnable>());
-        executorService.execute(new Runnable() {
+        ...
                                     @Override
                                     public void run() {
                                         //执行ModelService
                                         Result injectionResult = iModelService.handleInjection(requestParamsBean);
+                                    }
 
 
 ```
-##### ModelService工厂，根据输入参数返回Action对应ModelService
+##### ModelFactory，根据输入参数返回Action对应ModelService实例([ModelFactory.java](https://github.com/chaosblade-io/chaosblade-exec-cplus/blob/master/src/main/java/com/alibaba/chaosblade/exec/cplus/service/ModelFactory.java))
 ```
-public IModelService createModelService(String actionName) {
+public class ModelFactory {
+
+    @Autowired
+    private DelayModelService delayModelService;
+    ...
+
+    public IModelService createModelService(String actionName) {
         if(Constants.DELAY_ACTION_NAME.equals(actionName)){
             return delayModelService;
-        } else if(Constants.RETURN_ERROR_DATA_ACTION_NAME.equals(actionName)){
+        } else if{
         ...
     }
+}
 ```
-##### 执行，ModelService根据pid是否为空（追踪存在进程或新启进程），执行并返回脚本执行结果
+##### 执行，ModelService根据pid是否为空（追踪存在进程或新启进程），执行并返回脚本执行结果([DelayModelService.java](https://github.com/chaosblade-io/chaosblade-exec-cplus/blob/master/src/main/java/com/alibaba/chaosblade/exec/cplus/service/DelayModelService.java))
 ```
 public Result handleInjection(RequestParamsBean requestParamsBean) {
-        String pid = checkStatusService.getProcessIdByProcessName(requestParamsBean.getProcessName());
+        ...
         if (StringUtil.isBlank(pid)){
-            return ExecShellUtils.execShell(strScriptLocation + strScriptDelayFileName, requestParamsBean.getFileLocateAndName(),requestParamsBean.getForkMode()
-                    ,requestParamsBean.getLibLoad(),requestParamsBean.getBreakLine(),requestParamsBean.getDelayDuration(),requestParamsBean.getInitParams());
+            return ExecShellUtils.execShell(strScriptLocation + strScriptDelayFileName, ...);
         } else {
-            return ...
+            return ExecShellUtils.execShell(strScriptLocation + strScriptDelayAttachFileName, ...);
         }
     }
 ```
-#####  通过expect和gdb交互，gdb通过设置断点，注入命令，执行故障
+#####  通过expect和gdb交互，gdb通过设置断点，注入命令，执行故障([shell_response_delay.sh](https://github.com/chaosblade-io/chaosblade-exec-cplus/blob/master/src/main/resources/script/shell_response_delay.sh))
 ```
 #!/bin/bash
 
@@ -236,13 +234,13 @@ expect -c "
     \"gdb\" {send \"file $1\n\";} //通过文件调试进程
   }
   ...
-    \"gdb\" {send \"b $4\n\";} //设置断点
+    \"gdb\" {send \"b $4\n\";} //在$4的位置设置断点
   }
   expect {
     \"gdb\" {send \"commands\n\";} //设置断点执行的命令
   }
   expect {
-    \">\" {send \"set $5=$6\n\"} //将变量名为$5的变量设值为$6
+    \">\" {send \"shell sleep $5\n\"} //延时$5秒
   }
   expect {
     \">\" {send \"cont\n\"} //继续执行
@@ -258,13 +256,31 @@ expect -c "
 ```
 ### java类似，通过jvm实现各注入故障
 ### os场景分析，主逻辑，
-1. ###### os下各场景加载子命令，
-1. ###### 每个子命令有自己的执行器，
+1. ###### chaosblade-exe-os代码库中注册各场景命令，生成yaml文件(用于chaosblade库中生成命令）
+1. ###### 每个子命令有自己的执行器
 1. ###### 执行器中通过spec.IsDestroy(ctx)执行启动或停止命令
 1. ###### 启动或停止命令中通过cli获取的参数，传递参数给对应可执行文件
 1. ###### 编译时通过*.go生成可执行文件而来
-#### network场景为例
-##### 加载子命令
+#### chaosblade-exe-os生成yaml文件([spec.go](https://github.com/chaosblade-io/chaosblade-exec-os/blob/master/build/spec.go))
+func main() {
+	...
+	err := util.CreateYamlFile(getModels(), os.Args[1])
+	...
+}
+func getModels() *spec.Models {
+	modelCommandSpecs := []spec.ExpModelCommandSpec{
+		exec.NewCpuCommandModelSpec(),
+		exec.NewMemCommandModelSpec(),
+		exec.NewProcessCommandModelSpec(),
+		exec.NewNetworkCommandSpec(),
+		exec.NewDiskCommandSpec(),
+		exec.NewScriptCommandModelSpec(),
+	}
+	...
+	return util.MergeModels(specModels...)
+}
+#### network场景,子命令drop为例
+##### network场景注册子命令([network.go](https://github.com/chaosblade-io/chaosblade-exec-os/blob/master/exec/network.go))
 ```
 func NewNetworkCommandSpec() spec.ExpModelCommandSpec {
 	return &NetworkCommandSpec{
@@ -284,7 +300,8 @@ func NewNetworkCommandSpec() spec.ExpModelCommandSpec {
 	}
 }
 ```
-##### Drop命令，实现了Exec函数，和对应的启动停止函数
+##### 子命令，实现Exec函数、对应的启动停止函数([network_drop.go](https://github.com/chaosblade-io/chaosblade-exec-os/blob/master/exec/network_drop.go))
+###### Exec() 
 ```
 func (ne *NetworkDropExecutor) Exec(suid string, ctx context.Context, model *spec.ExpModel) *spec.Response {
 	...
@@ -297,7 +314,7 @@ func (ne *NetworkDropExecutor) Exec(suid string, ctx context.Context, model *spe
 	return ne.start(localPort, remotePort, ctx)
 }
 ```
-###### start函数 [getCommArgs](https://github.com/chaosblade-io/chaosblade-exec-os/blob/master/exec/network.go)
+###### start()
 ```
 func (ne *NetworkDropExecutor) start(localPort, remotePort string, ctx context.Context) *spec.Response {
 	args := fmt.Sprintf("--start --debug=%t", util.Debug)
@@ -310,7 +327,7 @@ func (ne *NetworkDropExecutor) start(localPort, remotePort string, ctx context.C
 	return ne.channel.Run(ctx, path.Join(ne.channel.GetScriptPath(), dropNetworkBin), args) //通过传参执行可执行文件实现故障
 }
 ```
-###### stop逻辑同start函数
+###### stop()
 ```
 func (ne *NetworkDropExecutor) stop(localPort, remotePort string, ctx context.Context) *spec.Response {
 	args := fmt.Sprintf("--stop --debug=%t", util.Debug)
@@ -323,13 +340,16 @@ func (ne *NetworkDropExecutor) stop(localPort, remotePort string, ctx context.Co
 	return ne.channel.Run(ctx, path.Join(ne.channel.GetScriptPath(), dropNetworkBin), args) //通过传参执行可执行文件停止故障
 }
 ```
-###### dropNetworkBin（[dropnetwork.go](https://github.com/chaosblade-io/chaosblade-exec-os/blob/master/exec/bin/dropnetwork/dropnetwork.go)生成的执行文件）底部利用iptables添加规则实现故障，删除规则停止故障
+##### dropNetworkBin，底部利用iptables添加规则实现故障，删除规则停止故障（[dropnetwork.go](https://github.com/chaosblade-io/chaosblade-exec-os/blob/master/exec/bin/dropnetwork/dropnetwork.go)
 ```
 func handleDropSpecifyPort(remotePort string, localPort string, ctx context.Context) {
 	var response *spec.Response
 	if localPort != "" {
 		response = cl.Run(ctx, "iptables",
-                        //对input添加规则：对tcp协议，dport端口，设置动作DROP（丢包）
+                        //-A INPUT:对input添加规则
+                        //-p tcp 匹配tcp协议，
+                        // --dport localPort 匹配localPort端口
+                        // -j DROP 动作DROP（丢包）
 			fmt.Sprintf(`-A INPUT -p tcp --dport %s -j DROP`, localPort))
 		...
 	}
@@ -337,4 +357,19 @@ func handleDropSpecifyPort(remotePort string, localPort string, ctx context.Cont
 	bin.PrintOutputAndExit(response.Result.(string))
 }
 ```
+```
+func stopDropNet(localPort, remotePort string) {
+	ctx := context.Background()
+	if localPort != "" {
+                //-D INPUT:对input删除规则
+                //-p tcp 匹配tcp协议，
+                //--dport localPort 匹配localPort端口
+                //-j DROP 动作DROP（丢包）
+		cl.Run(ctx, "iptables", fmt.Sprintf(`-D INPUT -p tcp --dport %s -j DROP`, localPort))
+		...
+	}
+}
+```
 ### k8s场景分析
+#### k8s主逻辑
+1. #####
