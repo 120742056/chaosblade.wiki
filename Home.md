@@ -174,26 +174,17 @@ func (e *Executor) Exec(uid string, ctx context.Context, model *spec.ExpModel) *
 	key := model.Target + model.ActionName
 	executor := e.executors[key]
 	...
-	return executor.Exec(uid, ctx, model) // 返回子场景执行器
+	return executor.Exec(uid, ctx, model) // 返回场景下action对应执行器，下面以diskburn命令为例
 }
-```
-os下disk场景diskburn命令执行器
-```
+
 func (be *BurnIOExecutor) Exec(uid string, ctx context.Context, model *spec.ExpModel) *spec.Response {
 	...
 	if _, ok := spec.IsDestroy(ctx); ok {
 		readExists := model.ActionFlags["read"] == "true"
 		writeExists := model.ActionFlags["write"] == "true"
 		// set readExists and writeExists to true if does not specify read and write flags
-		if !(readExists || writeExists) {
-			readExists = true
-			writeExists = true
-		}
+		...
 		return be.stop(ctx, readExists, writeExists, directory)
-	}
-	if !util.IsDir(directory) {
-		return spec.ReturnFail(spec.Code[spec.IllegalParameters],
-			fmt.Sprintf("the %s path must be directory", directory))
 	}
 	....
 	return be.start(ctx, readExists, writeExists, directory, size)
