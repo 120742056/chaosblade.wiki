@@ -77,7 +77,7 @@ func (ec *baseExpCommandService) registerCplusExpCommands() []*modelCommand {
 }
 
 ```
-#### [ParseSpecsToModel](https://github.com/chaosblade-io/chaosblade-spec-go/blob/master/util/spec.go)
+#### [ParseSpecsToModel](https://github.com/chaosblade-io/chaosblade-spec-go/blob/master/util/spec.go) 根据yaml生成Model
 ```
 func ParseSpecsToModel(file string, executor spec.Executor) (*spec.Models, error) {
 	bytes, err := ioutil.ReadFile(file)
