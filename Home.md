@@ -262,6 +262,7 @@ expect -c "
 1. ###### 启动或停止命令中通过cli获取的参数，传递参数给对应可执行文件
 1. ###### 编译时通过*.go生成可执行文件而来
 #### chaosblade-exe-os生成yaml文件([spec.go](https://github.com/chaosblade-io/chaosblade-exec-os/blob/master/build/spec.go))
+```
 func main() {
 	...
 	err := util.CreateYamlFile(getModels(), os.Args[1])
@@ -279,6 +280,7 @@ func getModels() *spec.Models {
 	...
 	return util.MergeModels(specModels...)
 }
+```
 #### network场景,子命令drop为例
 ##### network场景注册子命令([network.go](https://github.com/chaosblade-io/chaosblade-exec-os/blob/master/exec/network.go))
 ```
@@ -340,7 +342,7 @@ func (ne *NetworkDropExecutor) stop(localPort, remotePort string, ctx context.Co
 	return ne.channel.Run(ctx, path.Join(ne.channel.GetScriptPath(), dropNetworkBin), args) //通过传参执行可执行文件停止故障
 }
 ```
-##### dropNetworkBin，底部利用iptables添加规则实现故障，删除规则停止故障（[dropnetwork.go](https://github.com/chaosblade-io/chaosblade-exec-os/blob/master/exec/bin/dropnetwork/dropnetwork.go)
+##### dropNetworkBin，底部利用iptables添加规则实现故障，删除规则停止故障（[dropnetwork.go](https://github.com/chaosblade-io/chaosblade-exec-os/blob/master/exec/bin/dropnetwork/dropnetwork.go)）
 ```
 func handleDropSpecifyPort(remotePort string, localPort string, ctx context.Context) {
 	var response *spec.Response
@@ -372,4 +374,4 @@ func stopDropNet(localPort, remotePort string) {
 ```
 ### k8s场景分析
 #### k8s主逻辑
-1. #####
+1. ##### k8
