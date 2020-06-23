@@ -87,51 +87,37 @@ func ParseSpecsToModel(file string, executor spec.Executor) (*spec.Models, error
 	return models, nil
 }
 ```
-##### 注册场景子命令
+##### 创建场景命令,绑定flag，注册并绑定action ([registerExpCommand](https://github.com/chaosblade-io/chaosblade/blob/master/cli/cmd/exp.go))
 ```
 func (ec *baseExpCommandService) registerExpCommand(commandSpec spec.ExpModelCommandSpec, parentTargetCmd string) *modelCommand {
-	...//注册cplus
+	...//注册场景命令（cplus）
 	cmd := &cobra.Command{
-		Use:     cmdName,
-		Short:   commandSpec.ShortDesc(),
-		Long:    commandSpec.LongDesc(),
-		Example: commandSpec.Example(),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return spec.ReturnFail(spec.Code[spec.IllegalParameters], "less action command")
-		},
+		...
 	}
-	...
 	// 绑定flag
 	ec.bindFlagsFunc(command.CommandFlags, cmd, commandSpec.Flags())
 	// 注册并绑定action
 	for idx := range commandSpec.Actions() {
-		....
 		actionCommand := ec.registerActionCommand(commandSpec.Name(), commandSpec.Scope(), action)
-		.... //Map储存executor
-		ec.executors[createExecutorKey(parentTargetCmd, cmdName, action.Name())] = executor
+		.... 
+		ec.executors[createExecutorKey(parentTargetCmd, cmdName, action.Name())] = executor //Map储存executor
 	}
         ...
-	return command
 }
 ```
-###### 注册action
+###### 创建action command，RunE绑定actionRunEFunc ([registerActionCommand](https://github.com/chaosblade-io/chaosblade/blob/master/cli/cmd/exp.go))
 ```
-// registerActionCommand
 func (ec *baseExpCommandService) registerActionCommand(target, scope string, actionCommandSpec spec.ExpActionCommandSpec) *actionCommand {
-	command := &actionCommand{
-		...
-	}
+	...
 	command.command = &cobra.Command{
-		...//RunE 绑定actionRunEFunc
-		RunE:     ec.actionRunEFunc(target, scope, command, actionCommandSpec),
 		...
+		RunE:     ec.actionRunEFunc(target, scope, command, actionCommandSpec), //RunE 绑定actionRunEFunc
 	}
-
 	...
 }
 
 ```
-###### [actionRunEFunc](https://github.com/chaosblade-io/chaosblade/blob/master/cli/cmd/create.go) 调用executor.Exec执行实验
+###### actionRunEFunc调用executor.Exec执行实验[actionRunEFunc](https://github.com/chaosblade-io/chaosblade/blob/master/cli/cmd/create.go) 
 ```
 func (cc *CreateCommand) actionRunEFunc(...) error {
 	return func(...) error {
