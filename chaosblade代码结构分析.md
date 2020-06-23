@@ -1,9 +1,13 @@
 # chaosblade代码结构分析（更详细部分见内网）
 ## 整体代码结构
 1. ##### 上层根命令（blade）及子命令(prepare,revoke,create,destroy...)
-1. ##### 注册二级子命令（cplus，jvm，cpu...）及三级子命令(cpu下fullload，k8s下container-cpu...)
-1. ##### 在各场景执行器中，实现函数func (e *Executor) Exec(uid string, ctx context.Context, model *spec.ExpModel) *spec.Response，用来控制start或stop命令
-1. ##### 底层具体实现逻辑
+1. ##### create注册二级子命令（cplus，jvm，cpu...）（多个场景）
+1. ##### 每个场景生成并子命令（action）并通过create提供的函数（bindFlagsFunction()）绑定（flag）
+1. ##### 每个子命令的RunE绑定create提供的函数actionRunEFunc（RunE:     ec.actionRunEFunc(target, scope, command, actionCommandSpec)）
+1. ##### actionRunEFunc函数中执行Exector.exec (response := executor.Exec(model.Uid, context.Background(), expModel))
+1. ##### Exector.exec是每个命令各自实现的函数（func (e *Executor) Exec(uid string, ctx context.Context, model *spec.ExpModel) *spec.Response）
+1. ##### Exec函数中通过spec.IsDestroy(ctx)的值判断执行action对应的start或stop命令
+1. ##### 底层具体实现start和stop命令
 ![整体结构](https://user-images.githubusercontent.com/3992234/56200113-bc1afe00-6070-11e9-82ef-860b68b14827.png)
 ## 各部分简单分析
 ### 上层根命令及子命令[Cli命令结构](https://github.com/chaosblade-io/chaosblade/blob/master/cli)
@@ -49,7 +53,7 @@ func (ec *baseExpCommandService) registerSubCommands() {
 // registerCplusExpCommands
 func (ec *baseExpCommandService) registerCplusExpCommands() []*modelCommand {
 	file := path.Join(util.GetBinPath(), "chaosblade-cplus-spec.yaml") //获取yaml文件
-	models, err := util.ParseSpecsToModel(file, cplus.NewExecutor()) //根据yaml和cpuls.NewExecutor生成modle
+	models, err := util.ParseSpecsToModel(file, cplus.NewExecutor()) //根据yaml和cpuls.NewExecutor生成modle，Executor中包含了函数exec函数，用于action的实际执行
 	if err != nil {
 		return nil
 	}
@@ -57,6 +61,8 @@ func (ec *baseExpCommandService) registerCplusExpCommands() []*modelCommand {
 	for idx := range models.Models { //循环注册二级子命令（cpuls只有一个二级子命令cplus，os有多个二级子命令...）
 		model := &models.Models[idx]
 		command := ec.registerExpCommand(model, "") //循环二级子命了下所有三级子命令（delay，modify，return）
+                //并将RunE和函数actionRunEFunc绑定，actionRunEFunc中调用Executor.exec执行action
+
 		cplusCommands = append(cplusCommands, command)
 	}
 	return cplusCommands
@@ -79,6 +85,63 @@ func ParseSpecsToModel(file string, executor spec.Executor) (*spec.Models, error
 		models.Models[idx].ExpExecutor = executor
 	}
 	return models, nil
+}
+```
+##### 注册场景子命令
+```
+func (ec *baseExpCommandService) registerExpCommand(commandSpec spec.ExpModelCommandSpec, parentTargetCmd string) *modelCommand {
+	...//注册cplus
+	cmd := &cobra.Command{
+		Use:     cmdName,
+		Short:   commandSpec.ShortDesc(),
+		Long:    commandSpec.LongDesc(),
+		Example: commandSpec.Example(),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return spec.ReturnFail(spec.Code[spec.IllegalParameters], "less action command")
+		},
+	}
+	...
+	// 绑定flag
+	ec.bindFlagsFunc(command.CommandFlags, cmd, commandSpec.Flags())
+	// 注册并绑定action
+	for idx := range commandSpec.Actions() {
+		....
+		actionCommand := ec.registerActionCommand(commandSpec.Name(), commandSpec.Scope(), action)
+		.... //Map储存executor
+		ec.executors[createExecutorKey(parentTargetCmd, cmdName, action.Name())] = executor
+	}
+        ...
+	return command
+}
+```
+###### 注册action
+```
+// registerActionCommand
+func (ec *baseExpCommandService) registerActionCommand(target, scope string, actionCommandSpec spec.ExpActionCommandSpec) *actionCommand {
+	command := &actionCommand{
+		...
+	}
+	command.command = &cobra.Command{
+		...//RunE 绑定actionRunEFunc
+		RunE:     ec.actionRunEFunc(target, scope, command, actionCommandSpec),
+		...
+	}
+
+	...
+}
+
+```
+###### [actionRunEFunc](https://github.com/chaosblade-io/chaosblade/blob/master/cli/cmd/create.go) 调用executor.Exec执行实验
+```
+func (cc *CreateCommand) actionRunEFunc(...) error {
+	return func(...) error {
+		...
+		// execute experiment
+		executor := actionCommandSpec.Executor()
+		executor.SetChannel(channel.NewLocalChannel())
+		response := executor.Exec(model.Uid, context.Background(), expModel)
+		...
+	}
 }
 ```
 ###### [Model](https://github.com/chaosblade-io/chaosblade-spec-go/blob/master/spec/model.go)
@@ -303,7 +366,7 @@ func NewNetworkCommandSpec() spec.ExpModelCommandSpec {
 	}
 }
 ```
-##### 子命令，实现Exec函数、对应的启动停止函数([network_drop.go](https://github.com/chaosblade-io/chaosblade-exec-os/blob/master/exec/network_drop.go))
+##### 子命令实现Exec函数、对应的启动停止函数([network_drop.go](https://github.com/chaosblade-io/chaosblade-exec-os/blob/master/exec/network_drop.go))
 ###### Exec() 
 ```
 func (ne *NetworkDropExecutor) Exec(suid string, ctx context.Context, model *spec.ExpModel) *spec.Response {
