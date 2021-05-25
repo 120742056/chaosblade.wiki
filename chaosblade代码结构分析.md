@@ -274,35 +274,34 @@ public Result handleInjection(RequestParamsBean requestParamsBean) {
         }
     }
 ```
-#####  通过expect和gdb交互，gdb通过设置断点，注入命令，执行故障([shell_response_delay.sh](https://github.com/chaosblade-io/chaosblade-exec-cplus/blob/master/src/main/resources/script/shell_response_delay.sh))
+#####  Cplus场景函数绑定
 ```
-#!/bin/bash
+func (e *Executor) Exec(uid string, ctx context.Context, model *spec.ExpModel) *spec.Response {
+	var url string
+	...
+		//停止对应gdb
+	if _, ok := spec.IsDestroy(ctx); ok {
+	} else {
+		//根据参数生成执行命令，例如：gdb attach `pgrep -f process.out`<command
+		//选择command，并通过gdb运行故障可执行文件
+	}
+	result, err, code := util.Curl(url)
+	...
+}
 
-expect -c "
-  spawn gdb
-  expect {
-    \"gdb\" {send \"file $1\n\";} //通过文件调试进程
-  }
-  ...
-    \"gdb\" {send \"b $4\n\";} //在$4的位置设置断点
-  }
-  expect {
-    \"gdb\" {send \"commands\n\";} //设置断点执行的命令
-  }
-  expect {
-    \">\" {send \"shell sleep $5\n\"} //延时$5秒
-  }
-  expect {
-    \">\" {send \"cont\n\"} //继续执行
-  }
-  expect {
-    \">\" {send \"end\n\"} //结束断点命令
-  }
-  expect {
-    \"gdb\" {send \"r $7\n\";} //启动gdb调试
-  }
- interact
-'''
+```
+#####  Commad故障实现（函数延时为例），注入命令，执行故障
+```
+Gdb command设置故障：
+b nowtime // b:断点设置位置
+set pagination off //关闭分页
+command  //断点执行命令
+silent  //关闭不必要输出
+shell sleep xxx  //在运行到断点时，程序休眠xxx秒，通过用户输入参数指定时间
+cont  //设置完故障后，程序继续运行
+end  //结束
+c //程序运行时注入故障并继续运行，于此相对r重新执行程序
+
 ```
 ### java类似，通过jvm实现各注入故障
 ### os场景分析，主逻辑，
